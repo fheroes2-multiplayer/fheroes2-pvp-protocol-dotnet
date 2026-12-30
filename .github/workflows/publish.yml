@@ -1,0 +1,39 @@
+name: Publish NuGet
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore & Test
+        run: dotnet test --configuration Release
+
+      - name: Pack
+        run: >
+          dotnet pack source/FHeroes2.Pvp.Protocol/FHeroes2.Pvp.Protocol.csproj
+          --configuration Release
+          --output ./nupkgs
+          -p:Version=0.1.${{ github.run_number }}
+          -p:RepositoryUrl="${{ github.server_url }}/${{ github.repository }}"
+
+      - name: Push to GitHub Packages
+        run: >
+          dotnet nuget push ./nupkgs/*.nupkg
+          --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+          --api-key "${{ secrets.GITHUB_TOKEN }}"
+          --skip-duplicate
