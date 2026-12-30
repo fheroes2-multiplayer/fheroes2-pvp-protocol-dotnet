@@ -3,14 +3,21 @@ name: Publish NuGet
 on:
   push:
     branches: [ main ]
+  pull_request:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, rid: linux-x64 }
+          - { os: ubuntu-22.04-arm, rid: linux-arm64 }
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,14 +27,48 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
-      - name: Restore & Test
+      - name: Build & Test
         run: dotnet test --configuration Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.rid }}
+          path: artifacts/native/${{ matrix.rid }}/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Collect native libraries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: downloaded
+
+      - name: Arrange native libraries
+        run: |
+          mkdir -p artifacts/native
+          for dir in downloaded/native-*; do
+            mv "$dir" "artifacts/native/${dir#downloaded/native-}"
+          done
 
       - name: Pack
         run: >
           dotnet pack source/FHeroes2.Pvp.Protocol/FHeroes2.Pvp.Protocol.csproj
           --configuration Release
           --output ./nupkgs
+          -p:BuildNative=false
           -p:Version=0.1.${{ github.run_number }}
           -p:RepositoryUrl="${{ github.server_url }}/${{ github.repository }}"
 
