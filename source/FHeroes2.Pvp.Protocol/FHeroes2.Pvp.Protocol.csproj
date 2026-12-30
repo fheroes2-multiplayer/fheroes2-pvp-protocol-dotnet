@@ -1,9 +1,48 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>P/Invoke wrapper over the fheroes2 PvP protocol codec.</Description>
   </PropertyGroup>
+
+  <!-- artifacts/native/<rid>/ holds the C++ library for each platform.
+       A local build compiles it for the current one. CI collects all of them
+       and packs with BuildNative=false. -->
+  <PropertyGroup>
+    <BuildNative Condition="'$(BuildNative)' == ''">true</BuildNative>
+    <NativeRid>$(NETCoreSdkPortableRuntimeIdentifier)</NativeRid>
+    <NativeSourceDir>$(MSBuildThisFileDirectory)../../libs/fheroes2-pvp-protocol</NativeSourceDir>
+    <NativeBuildDir>$(MSBuildThisFileDirectory)obj/native/$(NativeRid)</NativeBuildDir>
+    <NativeArtifactsDir>$(MSBuildThisFileDirectory)../../artifacts/native/</NativeArtifactsDir>
+  </PropertyGroup>
+
+  <Target Name="BuildNativeLibrary" Condition="'$(BuildNative)' == 'true'">
+    <Error Condition="!Exists('$(NativeSourceDir)/CMakeLists.txt')"
+           Text="The protocol submodule is missing. Run: git submodule update --init" />
+    <Exec Command="cmake -S &quot;$(NativeSourceDir)&quot; -B &quot;$(NativeBuildDir)&quot; -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DFHEROES2_PVP_BUILD_SHARED=ON"
+          StandardOutputImportance="low" />
+    <Exec Command="cmake --build &quot;$(NativeBuildDir)&quot; --config Release --target fheroes2_pvp_protocol_native"
+          StandardOutputImportance="low" />
+    <ItemGroup>
+      <_BuiltNative Include="$(NativeBuildDir)/**/*fheroes2_pvp_protocol_native.so;$(NativeBuildDir)/**/*fheroes2_pvp_protocol_native.dylib;$(NativeBuildDir)/**/*fheroes2_pvp_protocol_native.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_BuiltNative)' == ''" Text="The native library was not found in $(NativeBuildDir)." />
+    <Copy SourceFiles="@(_BuiltNative)" DestinationFolder="$(NativeArtifactsDir)$(NativeRid)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="AddNativeLibraries" DependsOnTargets="BuildNativeLibrary"
+          BeforeTargets="AssignTargetPaths;_GetPackageFiles">
+    <ItemGroup>
+      <_NativeLibrary Include="$(NativeArtifactsDir)*/*fheroes2_pvp_protocol_native.*" />
+      <_NativeLibrary Update="@(_NativeLibrary)" Rid="$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)'))))" />
+      <None Include="@(_NativeLibrary)" Pack="true" PackagePath="runtimes/%(Rid)/native/%(Filename)%(Extension)" />
+      <None Update="@(_NativeLibrary)" Condition="'%(Rid)' == '$(NativeRid)'"
+            Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
 </Project>
